@@ -6,6 +6,7 @@ import type { MusicServiceId } from "./musicService";
 import { buildAppleMusicURL } from "./storefront";
 import { notifyDocumentReplacing } from "./theme";
 import { rebuildTrayMenu } from "./tray";
+import { reset as resetIdleRelease } from "./idleRelease";
 import { reset as resetWedgeDetector } from "./wedgeDetector";
 
 // main.ts supplies accessors because importing it would run app.whenReady().
@@ -29,6 +30,7 @@ export function initServiceSwitch(deps: {
  */
 export function switchService(id: MusicServiceId, targetUrl?: string): void {
  resetWedgeDetector();
+ resetIdleRelease();
  setMusicService(id);
  const tray = getTrayCallback?.() ?? null;
  if (tray) rebuildTrayMenu(tray);

@@ -41,6 +41,7 @@ type ReceiveChannel =
  | "player:play"
  | "player:pause"
  | "player:stop"
+ | "player:releasePlayback"
  | "player:playPause"
  | "player:next"
  | "player:previous"
@@ -68,6 +69,8 @@ interface SidraHook {
  pause(): Promise<void>;
  /** Stops playback and reports completion with the supplied request ID. */
  stop(requestId: number): Promise<void>;
+ /** Releases an idle paused playback session so Apple Music drops the stream lease. */
+ releasePlayback(): Promise<void>;
  /** Toggles between playing and paused. */
  playPause(): Promise<void>;
  /** Advances to the next queue item. */

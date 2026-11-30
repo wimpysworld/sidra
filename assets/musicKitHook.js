@@ -203,7 +203,15 @@
      * @param {() => void} reportPause - Records pauses during asynchronous controls
      * @returns {() => void} Refreshes changed playback capabilities
      */
-    function attachPlaybackListeners(mk, resetStop, occurrenceId, reportQueue, reportPause) {
+    function attachPlaybackListeners(
+      mk,
+      resetStop,
+      occurrenceId,
+      reportQueue,
+      reportPause,
+      onPlaying,
+      onItemChange,
+    ) {
       let lastCapabilities;
       function reportCapabilities(item = mk.nowPlayingItem) {
         if (window.__sidraHookedMk !== mk) return;
@@ -230,7 +238,10 @@
        * @param {{ state: number }} event - MusicKit playbackStateDidChange event
        */
       function reportPlaybackState({ state }) {
-        if (state === MusicKit.PlaybackStates.playing) resetStop();
+        if (state === MusicKit.PlaybackStates.playing) {
+          resetStop();
+          onPlaying();
+        }
         if (state === MusicKit.PlaybackStates.paused) reportPause();
         sendToMain("playbackStateDidChange", {
           status: state === MusicKit.PlaybackStates.playing,
@@ -250,6 +261,7 @@
        */
       function reportNowPlaying({ item }) {
         resetStop();
+        onItemChange(item);
         reportCapabilities(item);
         if (!item) {
           sendToMain("nowPlayingItemDidChange", null);
@@ -511,6 +523,7 @@
       let pauseGeneration = 0;
       let pendingStop = null;
       let stopped = false;
+      let releasedResume = null;
       let queueRequest = 0;
       let queueTask = Promise.resolve();
       let blockedQueue = null;
@@ -532,6 +545,7 @@
       }
       resetStopForDocument = () => {
         resetStop();
+        releasedResume = null;
         pendingStop = null;
         cancelGoTo();
       };
@@ -546,6 +560,7 @@
       function stop(requestId) {
         if (!Number.isSafeInteger(requestId) || requestId <= 0)
           return Promise.resolve();
+        releasedResume = null;
         cancelGoTo();
         resumeGeneration += 1;
         if (pendingStop) return pendingStop.task;
@@ -640,6 +655,56 @@
         return queueTask;
       }
 
+      function restoreReleasedResume() {
+        if (!releasedResume) return;
+        const saved = releasedResume;
+        releasedResume = null;
+        if (
+          mk.nowPlayingItem?.id !== saved.itemId ||
+          typeof mk.seekToTime !== "function"
+        ) {
+          return;
+        }
+        const currentPos =
+          typeof mk.currentPlaybackTime === "number" &&
+          Number.isFinite(mk.currentPlaybackTime)
+            ? mk.currentPlaybackTime
+            : 0;
+        if (currentPos < 2) {
+          Promise.resolve(mk.seekToTime(saved.position)).catch(() => {
+            console.warn("[Sidra] failed to restore paused playback position");
+          });
+        }
+      }
+
+      function releasePlayback() {
+        return runPlaybackCommand(async () => {
+          if (
+            mk.isPlaying ||
+            mk.playbackState !== MusicKit.PlaybackStates.paused ||
+            typeof mk.stop !== "function"
+          ) {
+            return;
+          }
+          const item = mk.nowPlayingItem;
+          const duration = item ? effectiveDuration(mk) : null;
+          const position =
+            duration !== null &&
+            typeof mk.currentPlaybackTime === "number" &&
+            Number.isFinite(mk.currentPlaybackTime) &&
+            mk.currentPlaybackTime > 0 &&
+            mk.currentPlaybackTime < duration
+              ? mk.currentPlaybackTime
+              : 0;
+          const pendingResume =
+            position > 0 && item?.id
+              ? { itemId: item.id, position }
+              : null;
+          await mk.stop();
+          releasedResume = pendingResume;
+        });
+      }
+
       function resumeAfterQueue(toggle) {
         const resumeToken = resumeGeneration;
         const afterStop = pendingStop;
@@ -697,6 +762,7 @@
             !/^d\d+_i\d+_o\d+$/.test(id) || !documentActive ||
             window.__sidraHookedMk !== mk) return;
           cancelGoTo();
+          releasedResume = null;
           await runQueueCommand(async (valid) => {
             const pageGeneration = documentGeneration;
             const items = queueItems();
@@ -755,8 +821,19 @@
       // otherwise two timers can report volumes from different instances.
       stopVolumePoll();
       const reportCapabilities = attachPlaybackListeners(
-        mk, resetStop, occurrenceId, reportQueue,
-        () => { pauseGeneration += 1; },
+        mk,
+        resetStop,
+        occurrenceId,
+        reportQueue,
+        () => {
+          pauseGeneration += 1;
+        },
+        restoreReleasedResume,
+        (item) => {
+          if (item && releasedResume && item.id !== releasedResume.itemId) {
+            releasedResume = null;
+          }
+        },
       );
       attachVolume(mk, reportCapabilities, reportQueue);
 
@@ -786,6 +863,7 @@
             )
               return;
             cancelGoTo();
+            releasedResume = null;
             await runQueueCommand(async () => {
               await mk.setQueue({ url: url.href, startPlaying: true });
               reportQueue();
@@ -800,10 +878,20 @@
           return runPlaybackCommand(() => mk.pause());
         },
         stop,
+        releasePlayback,
         playPause: () => resumeAfterQueue(true),
-        next: () => runPlaybackCommand(() => mk.skipToNextItem()),
-        previous: () => runPlaybackCommand(() => mk.skipToPreviousItem()),
-        seek: (secs) => runPlaybackCommand(() => mk.seekToTime(secs)),
+        next: () => {
+          releasedResume = null;
+          return runPlaybackCommand(() => mk.skipToNextItem());
+        },
+        previous: () => {
+          releasedResume = null;
+          return runPlaybackCommand(() => mk.skipToPreviousItem());
+        },
+        seek: (secs) => {
+          releasedResume = null;
+          return runPlaybackCommand(() => mk.seekToTime(secs));
+        },
         setVolume: (v) => {
           mk.volume = v;
         },
@@ -844,6 +932,7 @@
       "play",
       "pause",
       "stop",
+      "releasePlayback",
       "playPause",
       "next",
       "previous",

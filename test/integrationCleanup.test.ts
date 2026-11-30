@@ -23,9 +23,10 @@ function playerConsumerFiles(): string[] {
     .map((entry) => path.join(INTEGRATIONS_DIR, entry.name, "index.ts"))
     .filter((file) => fs.existsSync(file));
 
-  // wedgeDetector and tray need the same cleanup checks despite living outside integrations/.
+  // idleRelease, wedgeDetector and tray need the same cleanup checks despite living outside integrations/.
   return [
     ...integrations,
+    path.join(SRC_DIR, "idleRelease.ts"),
     path.join(SRC_DIR, "wedgeDetector.ts"),
     path.join(SRC_DIR, "tray.ts"),
   ];
