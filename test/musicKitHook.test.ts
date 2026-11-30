@@ -1870,3 +1870,117 @@ describe("musicKitHook", () => {
     expect(mediaSession.setPositionState).toHaveBeenCalledWith();
   });
 });
+
+describe("idle playback lease release", () => {
+  function sendRelease(harness: ReturnType<typeof createHarness>): void {
+    for (const listener of harness.messageListeners) {
+      listener({
+        source: harness.window,
+        data: {
+          type: "sidra:command",
+          channel: "player:releasePlayback",
+          args: [],
+        },
+      });
+    }
+  }
+
+  it("calls mk.stop() while paused and restores the saved position on resume", async () => {
+    const stop = vi.fn(() => Promise.resolve());
+    const track = { id: "track-1", attributes: { durationInMillis: 240_000 } };
+    const harness = createHarness({
+      musicKitOverrides: {
+        isPlaying: false,
+        playbackState: 3,
+        currentPlaybackDuration: 240,
+        currentPlaybackTime: 95,
+        nowPlayingItem: track,
+        stop,
+      },
+    });
+
+    sendRelease(harness);
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+
+    Object.assign(harness.musicKit, {
+      isPlaying: true,
+      playbackState: 2,
+      currentPlaybackTime: 0,
+    });
+    harness.musicKitListeners.get("playbackStateDidChange")?.({ state: 2 });
+
+    expect(harness.musicKit.seekToTime).toHaveBeenCalledTimes(1);
+    expect(harness.musicKit.seekToTime).toHaveBeenCalledWith(95);
+  });
+
+  it.each([
+    ["playing", { isPlaying: true, playbackState: 2 }],
+    ["stopped", { isPlaying: false, playbackState: 4 }],
+  ])("skips mk.stop() when playback is %s", async (_label, overrides) => {
+    const stop = vi.fn(() => Promise.resolve());
+    const harness = createHarness({
+      musicKitOverrides: {
+        currentPlaybackDuration: 240,
+        currentPlaybackTime: 60,
+        nowPlayingItem: { id: "track-1", attributes: { durationInMillis: 240_000 } },
+        stop,
+        ...overrides,
+      },
+    });
+
+    sendRelease(harness);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it("drops the saved resume position when switching to a different track", async () => {
+    const stop = vi.fn(() => Promise.resolve());
+    const first = { id: "track-1", attributes: { durationInMillis: 240_000 } };
+    const second = { id: "track-2", attributes: { durationInMillis: 180_000 } };
+    const harness = createHarness({
+      musicKitOverrides: {
+        isPlaying: false,
+        playbackState: 3,
+        currentPlaybackDuration: 240,
+        currentPlaybackTime: 95,
+        nowPlayingItem: first,
+        stop,
+      },
+    });
+
+    sendRelease(harness);
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+
+    Object.assign(harness.musicKit, { nowPlayingItem: second, currentPlaybackTime: 0 });
+    harness.musicKitListeners.get("nowPlayingItemDidChange")?.({ item: second });
+    Object.assign(harness.musicKit, { isPlaying: true, playbackState: 2 });
+    harness.musicKitListeners.get("playbackStateDidChange")?.({ state: 2 });
+
+    expect(harness.musicKit.seekToTime).not.toHaveBeenCalled();
+  });
+
+  it("does not seek on resume for live radio streams without finite duration", async () => {
+    const stop = vi.fn(() => Promise.resolve());
+    const station = { id: "ra.1", attributes: { playParams: { kind: "radioStation" } } };
+    const harness = createHarness({
+      musicKitOverrides: {
+        isPlaying: false,
+        playbackState: 3,
+        currentPlaybackDuration: Number.POSITIVE_INFINITY,
+        currentPlaybackTime: 42,
+        nowPlayingItem: station,
+        stop,
+      },
+    });
+
+    sendRelease(harness);
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+
+    Object.assign(harness.musicKit, { isPlaying: true, playbackState: 2, currentPlaybackTime: 0 });
+    harness.musicKitListeners.get("playbackStateDidChange")?.({ state: 2 });
+
+    expect(harness.musicKit.seekToTime).not.toHaveBeenCalled();
+  });
+});

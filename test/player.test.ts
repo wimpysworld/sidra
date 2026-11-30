@@ -767,6 +767,7 @@ describe('SidraHook contract', () => {
       | 'openUri'
       | 'pause'
       | 'stop'
+      | 'releasePlayback'
       | 'playPause'
       | 'next'
       | 'previous'
@@ -793,6 +794,7 @@ describe('SidraHook contract', () => {
       playPause: true,
       openUri: true,
       stop: true,
+      releasePlayback: true,
       next: true,
       previous: true,
       seek: true,
@@ -868,6 +870,7 @@ describe('Channel contract', () => {
       | 'player:play'
       | 'player:pause'
       | 'player:stop'
+      | 'player:releasePlayback'
       | 'player:playPause'
       | 'player:next'
       | 'player:previous'

@@ -188,6 +188,7 @@ const RECEIVE_CHANNELS = channelSet<ReceiveChannel>({
   "player:openUri": true,
   "player:pause": true,
   "player:stop": true,
+  "player:releasePlayback": true,
   "player:playPause": true,
   "player:next": true,
   "player:previous": true,

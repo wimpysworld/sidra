@@ -67,6 +67,10 @@ import { init as initDock } from "./integrations/macos-dock";
 import { init as initWindowsTaskbar } from "./integrations/windows-taskbar";
 import { cleanArtworkCache } from "./artwork";
 import {
+  init as initIdleRelease,
+  reset as resetIdleRelease,
+} from "./idleRelease";
+import {
   init as initWedgeDetector,
   reset as resetWedgeDetector,
 } from "./wedgeDetector";
@@ -584,6 +588,7 @@ function setupWindowZoomAndNav(win: BrowserWindow): void {
     "nav:forward": () => win.webContents.navigationHistory.goForward(),
     "nav:reload": () => {
       resetWedgeDetector();
+      resetIdleRelease();
       win.webContents.reload();
     },
   });
@@ -822,6 +827,10 @@ function setupContentHandlers(
           [
             "wedgeDetector",
             () => initWedgeDetector({ player, getMainWindow: () => win }),
+          ],
+          [
+            "idleRelease",
+            () => initIdleRelease({ player, getMainWindow: () => win }),
           ],
           [
             "trayState",
