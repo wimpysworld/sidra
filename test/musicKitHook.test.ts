@@ -1983,4 +1983,55 @@ describe("idle playback lease release", () => {
 
     expect(harness.musicKit.seekToTime).not.toHaveBeenCalled();
   });
+
+  it("discards pending resume position if another control runs while mk.stop() is in flight", async () => {
+    let resolveStop!: () => void;
+    const stop = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveStop = resolve;
+        }),
+    );
+    const track = { id: "track-1", attributes: { durationInMillis: 240_000 } };
+    const harness = createHarness({
+      musicKitOverrides: {
+        isPlaying: false,
+        playbackState: 3,
+        currentPlaybackDuration: 240,
+        currentPlaybackTime: 95,
+        nowPlayingItem: track,
+        stop,
+      },
+    });
+
+    sendRelease(harness);
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+
+    // A concurrent Stop arrives while mk.stop() is still pending.
+    for (const listener of harness.messageListeners) {
+      listener({
+        source: harness.window,
+        data: {
+          type: "sidra:command",
+          channel: "player:stop",
+          args: [1],
+        },
+      });
+    }
+
+    resolveStop();
+    await vi.waitFor(() =>
+      expect(harness.musicKit.seekToTime).toHaveBeenCalledWith(0),
+    );
+    harness.musicKit.seekToTime.mockClear();
+
+    Object.assign(harness.musicKit, {
+      isPlaying: true,
+      playbackState: 2,
+      currentPlaybackTime: 0,
+    });
+    harness.musicKitListeners.get("playbackStateDidChange")?.({ state: 2 });
+
+    expect(harness.musicKit.seekToTime).not.toHaveBeenCalled();
+  });
 });

@@ -524,7 +524,12 @@
       let pendingStop = null;
       let stopped = false;
       let releasedResume = null;
+      let releaseGeneration = 0;
       let queueRequest = 0;
+      function clearReleasedResume() {
+        releaseGeneration += 1;
+        releasedResume = null;
+      }
       let queueTask = Promise.resolve();
       let blockedQueue = null;
       function resetStop() {
@@ -545,7 +550,7 @@
       }
       resetStopForDocument = () => {
         resetStop();
-        releasedResume = null;
+        clearReleasedResume();
         pendingStop = null;
         cancelGoTo();
       };
@@ -560,7 +565,7 @@
       function stop(requestId) {
         if (!Number.isSafeInteger(requestId) || requestId <= 0)
           return Promise.resolve();
-        releasedResume = null;
+        clearReleasedResume();
         cancelGoTo();
         resumeGeneration += 1;
         if (pendingStop) return pendingStop.task;
@@ -656,9 +661,12 @@
       }
 
       function restoreReleasedResume() {
-        if (!releasedResume) return;
+        if (!releasedResume) {
+          releaseGeneration += 1;
+          return;
+        }
         const saved = releasedResume;
-        releasedResume = null;
+        clearReleasedResume();
         if (
           mk.nowPlayingItem?.id !== saved.itemId ||
           typeof mk.seekToTime !== "function"
@@ -686,6 +694,8 @@
           ) {
             return;
           }
+          const releaseToken = releaseGeneration;
+          const pageGeneration = documentGeneration;
           const item = mk.nowPlayingItem;
           const duration = item ? effectiveDuration(mk) : null;
           const position =
@@ -701,7 +711,14 @@
               ? { itemId: item.id, position }
               : null;
           await mk.stop();
-          releasedResume = pendingResume;
+          if (
+            releaseToken === releaseGeneration &&
+            documentActive &&
+            documentGeneration === pageGeneration &&
+            window.__sidraHookedMk === mk
+          ) {
+            releasedResume = pendingResume;
+          }
         });
       }
 
@@ -762,7 +779,7 @@
             !/^d\d+_i\d+_o\d+$/.test(id) || !documentActive ||
             window.__sidraHookedMk !== mk) return;
           cancelGoTo();
-          releasedResume = null;
+          clearReleasedResume();
           await runQueueCommand(async (valid) => {
             const pageGeneration = documentGeneration;
             const items = queueItems();
@@ -830,8 +847,8 @@
         },
         restoreReleasedResume,
         (item) => {
-          if (item && releasedResume && item.id !== releasedResume.itemId) {
-            releasedResume = null;
+          if (item && (!releasedResume || item.id !== releasedResume.itemId)) {
+            clearReleasedResume();
           }
         },
       );
@@ -863,7 +880,7 @@
             )
               return;
             cancelGoTo();
-            releasedResume = null;
+            clearReleasedResume();
             await runQueueCommand(async () => {
               await mk.setQueue({ url: url.href, startPlaying: true });
               reportQueue();
@@ -881,15 +898,15 @@
         releasePlayback,
         playPause: () => resumeAfterQueue(true),
         next: () => {
-          releasedResume = null;
+          clearReleasedResume();
           return runPlaybackCommand(() => mk.skipToNextItem());
         },
         previous: () => {
-          releasedResume = null;
+          clearReleasedResume();
           return runPlaybackCommand(() => mk.skipToPreviousItem());
         },
         seek: (secs) => {
-          releasedResume = null;
+          clearReleasedResume();
           return runPlaybackCommand(() => mk.seekToTime(secs));
         },
         setVolume: (v) => {
