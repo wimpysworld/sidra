@@ -29,10 +29,10 @@
   },
   "overrides": {
     "@electron/universal": {
-      "minimatch@>=7 <11.0.1": "11.0.1"
+      "minimatch@>=7 <11.0.7": "11.0.7"
     },
     "app-builder-lib": {
-      "minimatch@>=7 <11.0.1": "11.0.1"
+      "minimatch@>=7 <11.0.7": "11.0.7"
     },
     "brace-expansion": ">=5.0.6",
     "undici": "7.30.1"
