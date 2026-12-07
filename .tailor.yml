@@ -1,4 +1,4 @@
-# Refitted by tailor on 2026-11-08
+# Refitted by tailor on 2026-12-07
 license: BlueOak-1.0.0
 
 languages:
@@ -11,6 +11,7 @@ repository:
   has_discussions: false
   has_projects: false
   has_issues: true
+  pull_request_creation_policy: all
   allow_merge_commit: false
   allow_squash_merge: true
   allow_rebase_merge: true
@@ -139,6 +140,11 @@ ruleset:
             alerts_threshold: errors
             security_alerts_threshold: high_or_higher
 
+# Pages is opt-in. Omission or enabled: false leaves Pages unmanaged.
+# generator: static (default) creates a starter in an empty path. Hugo and Jekyll need an existing site.
+# path: project-relative source directory, default pages.
+# branch: omit to use the current repository default branch.
+# cname: omit to preserve the domain, use "" to clear it, or set a domain.
 pages:
   enabled: true
   generator: static
@@ -152,7 +158,15 @@ pages:
     discord: https://discord.com/invite/vUsydfP
     podcast: https://linuxmatters.sh
     github_sponsors: https://github.com/sponsors/flexiondotorg
+  # branch: main
+  # cname: www.example.com
+  # Static only. Omit links to leave the page unchanged; {} clears its marked links.
+  # Use full HTTPS URLs, or a bare address for email. Empty values add no icon.
+  # links:
+  #   website: https://example.com
+  #   email: hello@example.com
 
+# Social assets are opt-in. Omission or enabled: false leaves social assets unmanaged.
 social:
   enabled: true
   theme: dark
@@ -175,6 +189,7 @@ social:
       - brew
       - scoop
       - nix
+    demo: false
     stats: true
     star_history:
       enabled: true
@@ -182,7 +197,6 @@ social:
       min_days: 30
     sponsors: auto
     contributors: true
-    demo: false
     footer: true
   live:
     branch: social-assets

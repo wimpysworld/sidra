@@ -16,6 +16,7 @@ og *args:
         --output 'pages/images/og.png'
         --theme 'dark'
         --style-css 'pages/style.css'
+        --accent '#b83b5e'
         --title 'Sidra'
         --tagline 'An elegant Apple Music desktop client for Linux, macOS and Windows. No frippery, just quality'
         --footer 'sidra.wimpys.world'
