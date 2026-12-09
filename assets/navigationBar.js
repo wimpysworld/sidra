@@ -5,7 +5,7 @@
 
   // loadAssets() in src/main.ts replaces NAV_LABELS_TOKEN from src/i18n.ts with JSON.
   // executeJavaScript() cannot supply loadFile() query parameters, so the raw asset requires substitution.
-  /** @type {{ back: string, forward: string, reload: string, settings: string }} */
+  /** @type {{ back: string, forward: string, reload: string, settings: string | null }} */
   var LABELS = __SIDRA_NAV_LABELS__;
 
   const logoEl = document.querySelector(".navigation__header .logo");
@@ -110,7 +110,7 @@
       ],
     },
     {
-      label: LABELS.settings,
+      label: LABELS.settings || "",
       channel: "nav:settings",
       icon: [
         ["circle", { cx: "12", cy: "12", r: "3.7" }],
@@ -184,6 +184,8 @@
   }
 
   BUTTONS.forEach(function (spec) {
+    // A null settings label means the platform has its own Settings entry point.
+    if (spec.channel === "nav:settings" && !LABELS.settings) return;
     var svg = createSvgElement("svg", sharedAttrs);
     spec.icon.forEach(function (child) {
       svg.appendChild(createSvgElement(child[0], child[1]));
