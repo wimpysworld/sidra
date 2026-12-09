@@ -83,6 +83,7 @@ const mockTrayStrings: TrayStrings = {
   hideWindow: "Hide Sidra",
   showWindow: "Show Sidra",
   closeToTray: "Close to tray",
+  documentation: "Documentation",
 };
 
 // Expected menu label per registry page id. Typed over the union, so a new page

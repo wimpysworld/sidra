@@ -48,7 +48,11 @@ import {
   setGetMainWindowCallback,
 } from "./tray";
 import { initSettingsActions, notifySettingsChanged } from "./settings";
-import { handleSettingsNavigation, initSettingsWindow } from "./settingsWindow";
+import {
+  handleSettingsNavigation,
+  initSettingsWindow,
+  showSettingsWindow,
+} from "./settingsWindow";
 import { initCommandBridge } from "./commandBridge";
 import { initControllerIPC, goBackIfPossible } from "./controllerIPC";
 import { CONTROLLER_RESET_CHANNEL } from "./controller";
@@ -305,6 +309,8 @@ function createSplash(): {
   };
 }
 
+const DOCUMENTATION_URL = "https://github.com/wimpysworld/sidra/wiki";
+
 function setupApplicationMenu(): void {
   if (process.env.SIDRA_DEVTOOLS === "1") {
     const menuTemplate: Electron.MenuItemConstructorOptions[] = [
@@ -315,18 +321,42 @@ function setupApplicationMenu(): void {
     ];
     Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate));
   } else if (process.platform === "darwin") {
+    const strings = getTrayStrings();
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
         {
           label: app.name,
           submenu: [
             {
-              label: getTrayStrings().about,
+              label: strings.about,
               ...(getMenuIcon("about") ? { icon: getMenuIcon("about") } : {}),
               click: () => showAboutWindow(),
             },
             { type: "separator" },
+            {
+              label: `${strings.settings}\u2026`,
+              accelerator: "Command+,",
+              // initSettingsWindow() already handles the shortcut on the
+              // renderer, so the menu only displays it.
+              registerAccelerator: false,
+              click: () => showSettingsWindow(),
+            },
+            { type: "separator" },
+            { role: "hide" },
+            { role: "hideOthers" },
+            { role: "unhide" },
+            { type: "separator" },
             { role: "quit" },
+          ],
+        },
+        {
+          // macOS adds the menu-item search field to the Help menu.
+          role: "help",
+          submenu: [
+            {
+              label: strings.documentation,
+              click: () => openExternalUrl(DOCUMENTATION_URL, mainLog),
+            },
           ],
         },
       ]),

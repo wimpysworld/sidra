@@ -8,11 +8,24 @@ import {
   LOADING_TEXT,
 } from "../src/i18n";
 import { allServices } from "../src/musicService";
+import { restorePlatform, setPlatform } from "./mocks/platform";
 
 describe("settings labels", () => {
+  afterEach(restorePlatform);
+
   it("shares the settings label between navigation and the tray", () => {
+    setPlatform("linux");
     expect(getNavigationStrings().settings).toBe(getTrayStrings().settings);
     expect(getTrayStrings().lastfmConnected).toContain("{name}");
+  });
+});
+
+describe("navigation settings button", () => {
+  afterEach(restorePlatform);
+
+  it("is omitted on macOS, where Settings lives in the application menu", () => {
+    setPlatform("darwin");
+    expect(getNavigationStrings().settings).toBeNull();
   });
 });
 

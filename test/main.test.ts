@@ -164,7 +164,11 @@ vi.mock("../src/config", () => ({
 vi.mock("../src/i18n", () => ({
   getLoadingText: vi.fn(() => ({ text: "Loading...", lang: "en" })),
   getNavigationStrings: vi.fn(() => ({})),
-  getTrayStrings: vi.fn(() => ({ about: "À propos de Sidra" })),
+  getTrayStrings: vi.fn(() => ({
+    about: "À propos de Sidra",
+    settings: "Réglages",
+    documentation: "Documentation",
+  })),
   NAV_LABELS_TOKEN: "__NAV_LABELS__",
 }));
 
@@ -346,6 +350,26 @@ describe("main bootstrap", () => {
         submenu: expect.arrayContaining([
           expect.objectContaining({ label: "À propos de Sidra" }),
         ]),
+      }),
+      expect.objectContaining({ role: "help" }),
+    ]);
+  });
+
+  it("adds Settings, Hide, Hide Others and a Help menu to the macOS menu", async () => {
+    setPlatform("darwin");
+    await startMain();
+    const { Menu } = await import("electron");
+    expect(Menu.buildFromTemplate).toHaveBeenCalledWith([
+      expect.objectContaining({
+        submenu: expect.arrayContaining([
+          expect.objectContaining({ label: "Réglages\u2026", accelerator: "Command+," }),
+          expect.objectContaining({ role: "hide" }),
+          expect.objectContaining({ role: "hideOthers" }),
+        ]),
+      }),
+      expect.objectContaining({
+        role: "help",
+        submenu: [expect.objectContaining({ label: "Documentation" })],
       }),
     ]);
   });

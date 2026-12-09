@@ -102,6 +102,8 @@ export const HIDE_WINDOW_TEXT: Record<string, string> = trayData.HIDE_WINDOW_TEX
 export const SHOW_WINDOW_TEXT: Record<string, string> = trayData.SHOW_WINDOW_TEXT;
 /** Translations for close to tray, keyed by BCP 47 language tag. */
 export const CLOSE_TO_TRAY_TEXT: Record<string, string> = trayData.CLOSE_TO_TRAY_TEXT;
+/** Translations for documentation, keyed by BCP 47 language tag. */
+export const DOCUMENTATION_TEXT: Record<string, string> = trayData.DOCUMENTATION_TEXT;
 /** Translations for player, keyed by BCP 47 language tag. */
 export const PLAYER_TEXT: Record<string, string> = trayData.PLAYER_TEXT;
 /** Translations for start page browse, keyed by BCP 47 language tag. */
@@ -274,6 +276,7 @@ export interface TrayStrings {
   hideWindow: string;
   showWindow: string;
   closeToTray: string;
+  documentation: string;
 }
 
 // Map each TrayStrings field to its translation record. The keyed Record makes
@@ -325,6 +328,7 @@ const TRAY_TEXT: Record<keyof TrayStrings, Record<string, string>> = {
   hideWindow: HIDE_WINDOW_TEXT,
   showWindow: SHOW_WINDOW_TEXT,
   closeToTray: CLOSE_TO_TRAY_TEXT,
+  documentation: DOCUMENTATION_TEXT,
 };
 
 // TRAY_TEXT is a Record literal, so excess property checking already rules out
@@ -383,14 +387,16 @@ export const NAV_LABELS_TOKEN = '__SIDRA_NAV_LABELS__';
 
 /** Resolve the labels for the injected navigation bar. */
 export function getNavigationStrings(): {
-  settings: string;
+  settings: string | null;
   back: string;
   forward: string;
   reload: string;
 } {
   const langs = getSystemLanguages();
   return {
-    settings: getLocalizedString(SETTINGS_TEXT, langs),
+    // macOS reaches Settings through the application menu, so the sidebar omits it.
+    settings:
+      process.platform === 'darwin' ? null : getLocalizedString(SETTINGS_TEXT, langs),
     back: getLocalizedString(BACK_TEXT, langs),
     forward: getLocalizedString(FORWARD_TEXT, langs),
     reload: getLocalizedString(RELOAD_TEXT, langs),
