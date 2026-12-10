@@ -380,6 +380,22 @@ describe("wedgeDetector", () => {
       );
     });
 
+    it("waits a full stall interval before asking again after a probe that failed", async () => {
+      mockWin.webContents.executeJavaScript.mockRejectedValue(
+        new Error("Object has been destroyed"),
+      );
+      startPlaying();
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(mockWin.webContents.executeJavaScript).toHaveBeenCalledTimes(1);
+      mockWin.webContents.executeJavaScript.mockClear();
+
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(mockWin.webContents.executeJavaScript).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(mockWin.webContents.executeJavaScript).toHaveBeenCalledTimes(1);
+    });
+
     it("ignores an answer that arrives after the track changed", async () => {
       let answer: (value: number) => void = () => {};
       mockWin.webContents.executeJavaScript.mockReturnValue(

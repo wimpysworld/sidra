@@ -135,8 +135,11 @@ function checkForWedge(getWin: () => BrowserWindow | null): void {
       sendSkip(getWin);
     })
     .catch(() => {
-      // The page could not answer. Nothing says it is wedged, so no skip.
+      // The page could not answer. Nothing says it is wedged, so no skip, and the
+      // stall clock starts over so a probe that keeps failing is not repeated
+      // every second.
       if (generation !== probeGeneration) return;
+      lastAdvanceTime = Date.now();
       wedgeLog.warn("source=wedge probe=failed result=no-skip");
     })
     .finally(() => {
