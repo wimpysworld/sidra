@@ -991,16 +991,38 @@
     const UP_NEXT_BUTTON_CLASS = "up-next-queue__button";
     const SHUFFLE_SETTLE_MS = 100;
     const UP_NEXT_REOPEN_MS = 1000;
+    // How long after the last held click the button's old area still counts as the button. Mashing
+    // stays well inside it, and a click made later on whatever sits under that area is the person's own.
+    const SHUFFLE_AREA_MS = 600;
     let upNextHidden = false;
     let heldShuffleButton = null;
     let heldShuffleClicks = 0;
     let shuffleArea = null;
     let shuffleSettleTimer;
+    let shuffleAreaUntil = 0;
     let upNextReopenTimer;
 
     const findUpNextButton = () => document.querySelector(`.${UP_NEXT_BUTTON_CLASS}`);
     const isUpNextOpen = (button) => Boolean(button?.classList?.contains("active"));
-    const inside = (rect, x, y) => Boolean(rect) && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    const inside = (rect, x, y) =>
+      Boolean(rect) &&
+      rect.right > rect.left &&
+      rect.bottom > rect.top &&
+      x >= rect.left &&
+      x <= rect.right &&
+      y >= rect.top &&
+      y <= rect.bottom;
+    // A pointer click made inside the area the shuffle button left. A keyboard click has detail 0 and
+    // no pointer position, so it never counts as one.
+    const inArea = (event) =>
+      event.detail > 0 && Date.now() <= shuffleAreaUntil && inside(shuffleArea, event.clientX, event.clientY);
+
+    // The person has moved on to something else, so the panel is left closed and nothing is held.
+    function endHold() {
+      upNextHidden = false;
+      shuffleArea = null;
+      clearTimeout(upNextReopenTimer);
+    }
 
     function reopenUpNext() {
       upNextReopenTimer = undefined;
@@ -1017,16 +1039,20 @@
       shuffleSettleTimer = undefined;
       const odd = heldShuffleClicks % 2 === 1;
       heldShuffleClicks = 0;
-      if (odd) {
-        if (button && button.isConnected !== false) {
-          button.click();
-        } else {
-          const mk = window.__sidraHookedMk;
-          if (mk) mk.shuffleMode = mk.shuffleMode === 1 ? 0 : 1;
+      try {
+        if (odd) {
+          if (button && button.isConnected !== false) {
+            button.click();
+          } else {
+            const mk = window.__sidraHookedMk;
+            if (mk) mk.shuffleMode = mk.shuffleMode === 1 ? 0 : 1;
+          }
         }
+      } finally {
+        // The panel opens again even when the click above threw, or it would stay closed with
+        // the old area swallowing clicks.
+        upNextReopenTimer = setTimeout(reopenUpNext, UP_NEXT_REOPEN_MS);
       }
-      clearTimeout(upNextReopenTimer);
-      upNextReopenTimer = setTimeout(reopenUpNext, UP_NEXT_REOPEN_MS);
     }
 
     function holdShuffleClick(button) {
@@ -1034,6 +1060,7 @@
       clearTimeout(shuffleSettleTimer);
       clearTimeout(upNextReopenTimer);
       shuffleSettleTimer = setTimeout(() => settleShuffleClicks(button), SHUFFLE_SETTLE_MS);
+      shuffleAreaUntil = Date.now() + SHUFFLE_AREA_MS;
     }
 
     /**
@@ -1054,14 +1081,16 @@
           clearTimeout(shuffleSettleTimer);
           settleShuffleClicks(heldShuffleButton);
         }
-        upNextHidden = false;
-        shuffleArea = null;
-        clearTimeout(upNextReopenTimer);
+        endHold();
         return;
       }
       const shuffle = has(SHUFFLE_BUTTON_CLASS);
       if (upNextHidden) {
-        if (!shuffle && !inside(shuffleArea, event.clientX, event.clientY)) return;
+        if (!shuffle && !inArea(event)) {
+          // A click on Lyrics or anything else: do not open Up next over it later.
+          endHold();
+          return;
+        }
         event.stopImmediatePropagation();
         event.preventDefault();
         holdShuffleClick(shuffle || heldShuffleButton);
@@ -1084,7 +1113,7 @@
     window.addEventListener(
       "dblclick",
       (event) => {
-        if (upNextHidden && event.isTrusted !== false && inside(shuffleArea, event.clientX, event.clientY)) {
+        if (upNextHidden && event.isTrusted !== false && inArea(event)) {
           event.stopImmediatePropagation();
           event.preventDefault();
         }

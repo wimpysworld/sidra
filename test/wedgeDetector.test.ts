@@ -228,6 +228,8 @@ describe("wedgeDetector", () => {
 
     await vi.advanceTimersByTimeAsync(10000);
 
+    // The page is not even asked: a stalled-looking playhead this close to the end is not a wedge.
+    expect(mockWin.webContents.executeJavaScript).not.toHaveBeenCalled();
     expect(mockWin.webContents.send).not.toHaveBeenCalled();
   });
 
@@ -414,6 +416,105 @@ describe("wedgeDetector", () => {
 
       expect(mockWin.webContents.send).not.toHaveBeenCalled();
     });
+
+    it("treats a call that throws at once as a failed probe and asks again later", async () => {
+      mockWin.webContents.executeJavaScript.mockImplementation(() => {
+        throw new Error("Object has been destroyed");
+      });
+      startPlaying();
+
+      await expect(vi.advanceTimersByTimeAsync(6000)).resolves.not.toThrow();
+
+      expect(mockWin.webContents.send).not.toHaveBeenCalled();
+      expect(wedgeLog.warn).toHaveBeenCalledWith(
+        "source=wedge probe=failed result=no-skip",
+      );
+
+      // The detector was not left waiting on the failed probe: a real wedge is skipped.
+      mockWin.webContents.executeJavaScript.mockImplementation(() =>
+        Promise.resolve(0),
+      );
+      await vi.advanceTimersByTimeAsync(6000);
+
+      expect(mockWin.webContents.send).toHaveBeenCalledWith("player:next");
+    });
+
+    // The previous track's position stays in the player until a new report arrives, so it must not
+    // be the baseline for a track that wedges at its start.
+    it("skips a new track that wedges at its start, after a long previous track", async () => {
+      startPlaying();
+      player.handlePlaybackTimeDidChange(100_000_000);
+      await vi.advanceTimersByTimeAsync(1000);
+
+      player.handleNowPlayingItemDidChange({
+        name: "Next",
+        durationInMillis: 180000,
+      });
+      await vi.advanceTimersByTimeAsync(6000);
+
+      expect(mockWin.webContents.executeJavaScript).toHaveBeenCalledTimes(1);
+      expect(mockWin.webContents.send).toHaveBeenCalledWith("player:next");
+    });
+
+    // Position reports can trail the playhead. A page frozen 0.9 s past the last report answers
+    // "moved" once; that answer is the new baseline, so the next probe sees the freeze.
+    it("skips a playhead frozen past the last position report, on the second probe", async () => {
+      mockWin.webContents.executeJavaScript.mockResolvedValue(100.9);
+      startPlaying();
+      player.handlePlaybackTimeDidChange(100_000_000);
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(mockWin.webContents.executeJavaScript).toHaveBeenCalledTimes(1);
+      expect(mockWin.webContents.send).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(mockWin.webContents.executeJavaScript).toHaveBeenCalledTimes(2);
+      expect(mockWin.webContents.send).toHaveBeenCalledTimes(1);
+    });
+
+    // An answer from before the change describes a probe nobody is waiting on. When the stall comes
+    // back after the change it would match the new baseline and skip, unless it is dropped.
+    it.each([
+      [
+        "a new track",
+        () =>
+          player.handleNowPlayingItemDidChange({
+            name: "Next",
+            durationInMillis: 180000,
+          }),
+      ],
+      [
+        "a new playback state",
+        () =>
+          player.handlePlaybackStateDidChange({
+            status: true,
+            state: PlaybackState.Playing,
+          }),
+      ],
+    ])(
+      "asks again after %s and drops the earlier answer",
+      async (_name, change) => {
+        let answerEarlier: (value: number) => void = () => {};
+        mockWin.webContents.executeJavaScript
+          .mockReturnValueOnce(
+            new Promise<number>((resolve) => (answerEarlier = resolve)),
+          )
+          .mockReturnValue(new Promise<number>(() => {}));
+        startPlaying();
+        await vi.advanceTimersByTimeAsync(6000);
+        expect(mockWin.webContents.executeJavaScript).toHaveBeenCalledTimes(1);
+
+        change();
+        await vi.advanceTimersByTimeAsync(6000);
+        // The earlier question is still out, and the detector asks a new one.
+        expect(mockWin.webContents.executeJavaScript).toHaveBeenCalledTimes(2);
+
+        answerEarlier(0);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(mockWin.webContents.send).not.toHaveBeenCalled();
+      },
+    );
 
     it("ignores an answer that arrives after reset()", async () => {
       let answer: (value: number) => void = () => {};

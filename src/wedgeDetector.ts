@@ -42,6 +42,11 @@ let initialised = false;
 // track, a reset. A late answer from an older generation is ignored.
 let probeGeneration = 0;
 let probePending = false;
+// The playhead, in microseconds, as far as the main process knows it for the
+// current track: the last position report, 0 after a track change, and the page's
+// own answer once a probe has seen it move. A probe is compared against this, so
+// a position that was never reported for the new track cannot look like a move.
+let knownPositionUs = 0;
 
 function startTimer(getWin: () => BrowserWindow | null): void {
   if (checkTimer) return;
@@ -95,7 +100,7 @@ function isStalled(): boolean {
  */
 function checkForWedge(getWin: () => BrowserWindow | null): void {
   if (probePending || !isStalled()) return;
-  const positionUs = playerRef?.playbackSnapshot().positionUs ?? 0;
+  const askedAtUs = knownPositionUs;
 
   const contents = liveWebContents(getWin());
   if (!contents) {
@@ -109,8 +114,10 @@ function checkForWedge(getWin: () => BrowserWindow | null): void {
   const timeout = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => resolve("timeout"), PROBE_TIMEOUT_MS);
   });
-  const answer = Promise.resolve(
-    contents.executeJavaScript(PROBE_SCRIPT) as Promise<unknown>,
+  // Built inside the promise, so a synchronous throw from the call is a failed
+  // probe like any other and cannot leave the detector waiting on one.
+  const answer = new Promise<unknown>((resolve) =>
+    resolve(contents.executeJavaScript(PROBE_SCRIPT)),
   );
   void Promise.race([answer, timeout])
     .then((value) => {
@@ -126,7 +133,10 @@ function checkForWedge(getWin: () => BrowserWindow | null): void {
         wedgeLog.warn("source=wedge probe=invalid result=no-skip");
         return;
       }
-      if (Math.abs(value - positionUs / 1_000_000) > PROBE_MOVED_SECONDS) {
+      if (Math.abs(value - askedAtUs / 1_000_000) > PROBE_MOVED_SECONDS) {
+        // Remember where the page is, so a playhead that has since frozen is
+        // seen as frozen by the next probe even when position reports lag it.
+        knownPositionUs = value * 1_000_000;
         lastAdvanceTime = Date.now();
         wedgeLog.info("source=wedge probe=moved result=no-skip");
         return;
@@ -174,8 +184,6 @@ export function init(ctx: IntegrationContext): void {
 
   playerRef = player;
 
-  let lastSeenPositionUs = 0;
-
   // Named references let will-quit remove the same listeners.
   const onPlaybackStateDidChange = (payload: PlaybackStatePayload): void => {
     const nowPlaying = payload?.state === PlaybackState.Playing;
@@ -195,6 +203,7 @@ export function init(ctx: IntegrationContext): void {
     payload: NowPlayingPayload | null,
   ): void => {
     durationMs = payload?.durationInMillis ?? 0;
+    knownPositionUs = 0;
     lastAdvanceTime = Date.now();
     skipAttempts = 0;
     probeGeneration++;
@@ -202,8 +211,8 @@ export function init(ctx: IntegrationContext): void {
   };
 
   const onPlaybackTimeDidChange = (payload: number): void => {
-    if (payload !== lastSeenPositionUs) {
-      lastSeenPositionUs = payload;
+    if (payload !== knownPositionUs) {
+      knownPositionUs = payload;
       lastAdvanceTime = Date.now();
     }
   };

@@ -193,7 +193,9 @@ export function createHarness({
 } = {}) {
   const intervals = new Map<number, { callback: () => void; delay: number }>();
   let nextIntervalId = 0;
-  const timeouts = new Map<number, () => void>();
+  const timeouts = new Map<number, { callback: () => void; delay: number }>();
+  // The page's clock, for code that reads Date.now(). A test moves it with advanceClock().
+  let clock = 1_000_000;
   let nextTimeoutId = 0;
   const messageListeners: Array<(event: unknown) => void> = [];
   // The Up next toggle the hook finds with document.querySelector, when a test puts one on the page.
@@ -244,9 +246,10 @@ export function createHarness({
   }
   const context = vm.createContext({
     URL,
-    setTimeout: (callback: () => void) => {
+    Date: { now: () => clock },
+    setTimeout: (callback: () => void, delay = 0) => {
       const id = ++nextTimeoutId;
-      timeouts.set(id, callback);
+      timeouts.set(id, { callback, delay });
       return id;
     },
     clearTimeout: (id: number) => {
@@ -341,12 +344,14 @@ export function createHarness({
       type = "click",
       x = 0,
       y = 0,
+      detail = type === "dblclick" ? 2 : 1,
     }: {
       target: FakeElement;
       trusted?: boolean;
       type?: "click" | "dblclick";
       x?: number;
       y?: number;
+      detail?: number;
     }) => {
       const path: FakeElement[] = [];
       for (let node: FakeElement | null = target; node; node = node.parent) path.push(node);
@@ -354,6 +359,7 @@ export function createHarness({
         clientX: x,
         clientY: y,
         composedPath: () => path,
+        detail,
         isTrusted: trusted,
         preventDefault: vi.fn(),
         stopImmediatePropagation: vi.fn(),
@@ -398,16 +404,21 @@ export function createHarness({
         callback();
     },
     pendingTimeoutCount: () => timeouts.size,
+    // The delay of each pending timer, oldest first, so a test can check the values the hook asked for.
+    pendingTimeoutDelays: () => [...timeouts.values()].map(({ delay }) => delay),
+    advanceClock: (ms: number) => {
+      clock += ms;
+    },
     // Runs the oldest pending timer only, so a test can stop between two timers in a chain.
     runNextTimeout: () => {
       const first = timeouts.entries().next();
       if (first.done) return;
-      const [id, callback] = first.value;
+      const [id, { callback }] = first.value;
       timeouts.delete(id);
       callback();
     },
     runTimeouts: () => {
-      for (const [id, callback] of timeouts) {
+      for (const [id, { callback }] of timeouts) {
         timeouts.delete(id);
         callback();
       }
