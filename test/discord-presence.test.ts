@@ -21,10 +21,14 @@ const RECONNECT_BASE_MS = 2000;
 const RECONNECT_CAP_MS = 60_000;
 const CLEAR_ACTIVITY_TIMEOUT_MS = 2000;
 const STALE_LOGIN_LIMIT = 50;
+// Under the library's 10 second connect timeout, and longer than the first
+// reconnect delay.
+const SLOW_CONNECT_MS = 5000;
 
 // 'timeout' clears the cached connection promise, while 'transport' retains it.
-// The integration must recover from both library failure paths.
-type ConnectOutcome = "connected" | "timeout" | "transport";
+// The integration must recover from both library failure paths. 'slow'
+// connects after SLOW_CONNECT_MS.
+type ConnectOutcome = "connected" | "slow" | "timeout" | "transport";
 
 // Use a structural type because the client class lives inside the hoisted vi.mock factory.
 // Type annotations disappear at runtime, unlike a reference to that class.
@@ -159,6 +163,10 @@ vi.mock("@xhayper/discord-rpc", async (importOriginal) => {
           const outcome = rpc.outcome(attempt);
           if (outcome === "connected") {
             this.emit("connected");
+            return;
+          }
+          if (outcome === "slow") {
+            setTimeout(() => this.emit("connected"), SLOW_CONNECT_MS);
             return;
           }
           if (outcome === "timeout") {
@@ -555,6 +563,22 @@ describe("discord presence reconnect", () => {
     // the fix 'ready' logged in again, which froze the main process.
     expect(stale.staleLogins).toBe(0);
     expect(rpc.instances).toHaveLength(2);
+    expect(activity()).toMatchObject({ details: "Blue Monday" });
+  });
+
+  it("lets a slow login finish when a playback event arrives while it is pending", async () => {
+    rpc.outcome = () => "slow";
+    const discord = await loadDiscord();
+    discord.init({ player, getMainWindow: () => null });
+
+    player.setPlaybackState(PlaybackState.Playing);
+    player.emitNowPlaying(TRACK);
+    await vi.advanceTimersByTimeAsync(SLOW_CONNECT_MS);
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+
+    // A reconnect armed by the playback event would replace the connecting
+    // client before it connects, and every replacement would be just as slow.
+    expect(rpc.instances).toHaveLength(1);
     expect(activity()).toMatchObject({ details: "Blue Monday" });
   });
 

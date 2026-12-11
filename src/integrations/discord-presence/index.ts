@@ -74,6 +74,9 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let retryCount = 0;
 
 let client: Client | undefined;
+// The client whose `login()` has not settled. `connect()` can take up to 10
+// seconds, and a reconnect armed meanwhile would replace that client.
+let pendingLogin: Client | undefined;
 
 const pauseTimeout = createPauseEdgeTimer(PAUSE_TIMEOUT_MS, () => {
   discordLog.debug("pause timeout reached, clearing activity");
@@ -170,10 +173,16 @@ function replaceClient(player: Player, clearActivity = false): Client {
 // Route every login failure through one backoff path. The reconnect callback
 // replaces the failed client before it retries.
 function loginOrRetry(player: Player, target: Client, context: string): void {
-  target.login().catch((err: Error) => {
-    discordLog.warn(`${context} failed:`, err.message);
-    scheduleReconnect(player);
-  });
+  pendingLogin = target;
+  target
+    .login()
+    .finally(() => {
+      if (pendingLogin === target) pendingLogin = undefined;
+    })
+    .catch((err: Error) => {
+      discordLog.warn(`${context} failed:`, err.message);
+      scheduleReconnect(player);
+    });
 }
 
 // Let `ready` schedule the activity after login. A client that is down goes to
@@ -187,7 +196,7 @@ function scheduleUpdate(player: Player): void {
   if (!getDiscordEnabled() || !client) return;
 
   if (!client.isConnected) {
-    scheduleReconnect(player);
+    if (pendingLogin !== client) scheduleReconnect(player);
     return;
   }
 
