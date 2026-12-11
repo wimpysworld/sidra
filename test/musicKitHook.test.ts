@@ -4,7 +4,7 @@ import { allServices } from "../src/musicService";
 import type { QueueSnapshot } from "../src/queue";
 import {
   createHarness, volumeControl, wheelRegistrations,
-  musicVolumeTarget, classicalVolumeTarget, nonVolumeTarget,
+  musicVolumeTarget, classicalVolumeTarget, nonVolumeTarget, shuffleButtonTarget, upNextButtonTarget,
 } from "./mocks/musicKit";
 
 describe("MusicKit queue context", () => {
@@ -1868,6 +1868,390 @@ describe("musicKitHook", () => {
     ).not.toThrow();
 
     expect(mediaSession.setPositionState).toHaveBeenCalledWith();
+  });
+  // A shuffle click makes Apple redraw the whole Up next list for seconds. With the panel closed
+  // the click is cheap, so the first click closes the panel, the clicks are counted, one real click
+  // is made for an odd count, and the panel opens again.
+  describe("shuffle clicks with Up next open", () => {
+    const AREA = { x: 315, y: 715 };
+    const elsewhere = () => nonVolumeTarget();
+    const setup = (open = true) => {
+      const harness = createHarness();
+      const panel = upNextButtonTarget(open);
+      harness.setUpNextButton(panel);
+      return { ...harness, panel, button: shuffleButtonTarget() };
+    };
+
+    it("registers one capture-phase click and one dblclick listener, also after a second injection", () => {
+      const { globalRegistrations, reinject } = createHarness();
+      reinject();
+
+      for (const type of ["click", "dblclick"]) {
+        const found = globalRegistrations.filter((entry) => entry.type === type);
+        expect(found).toHaveLength(1);
+        expect(found[0].options).toBe(true);
+      }
+    });
+
+    it("leaves a shuffle click alone while the panel is closed", () => {
+      const { dispatchClick, button, panel, pendingTimeoutCount } = setup(false);
+
+      const event = dispatchClick({ target: button });
+
+      expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      expect(panel.click).not.toHaveBeenCalled();
+      expect(pendingTimeoutCount()).toBe(0);
+    });
+
+    it("leaves a shuffle click alone when there is no Up next button on the page", () => {
+      const { dispatchClick, button, setUpNextButton } = setup();
+      setUpNextButton(null);
+
+      const event = dispatchClick({ target: button });
+
+      expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+    });
+
+    it("closes the panel on the first click and holds the click back", () => {
+      const { dispatchClick, button, panel } = setup();
+
+      const event = dispatchClick({ target: button, ...AREA });
+
+      expect(event.stopImmediatePropagation).toHaveBeenCalledTimes(1);
+      expect(event.preventDefault).toHaveBeenCalledTimes(1);
+      expect(panel.click).toHaveBeenCalledTimes(1);
+      expect(button.click).not.toHaveBeenCalled();
+    });
+
+    it("makes one click for one held click, then opens the panel again", () => {
+      const { dispatchClick, button, panel, runNextTimeout } = setup();
+
+      dispatchClick({ target: button, ...AREA });
+      runNextTimeout();
+      expect(button.click).toHaveBeenCalledTimes(1);
+      expect(panel.click).toHaveBeenCalledTimes(1);
+
+      runNextTimeout();
+      expect(panel.click).toHaveBeenCalledTimes(2);
+      expect(panel.tokens).toContain("active");
+    });
+
+    it("makes no click for an even count, which cancels out, and still opens the panel", () => {
+      const { dispatchClick, button, panel, runTimeouts } = setup();
+
+      for (let i = 0; i < 6; i++) dispatchClick({ target: button, ...AREA });
+      runTimeouts();
+
+      expect(button.click).not.toHaveBeenCalled();
+      expect(panel.click).toHaveBeenCalledTimes(2);
+    });
+
+    it("makes exactly one click for an odd count", () => {
+      const { dispatchClick, button, runTimeouts } = setup();
+
+      for (let i = 0; i < 9; i++) dispatchClick({ target: button, ...AREA });
+      runTimeouts();
+
+      expect(button.click).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes the panel once however many clicks arrive", () => {
+      const { dispatchClick, button, panel } = setup();
+
+      for (let i = 0; i < 9; i++) dispatchClick({ target: button, ...AREA });
+
+      expect(panel.click).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for the clicks to stop: each click restarts the settle timer, with one timer pending", () => {
+      const { dispatchClick, button, pendingTimeoutCount } = setup();
+
+      for (let i = 0; i < 5; i++) dispatchClick({ target: button, ...AREA });
+
+      expect(pendingTimeoutCount()).toBe(1);
+    });
+
+    it("counts a click inside the area the button left as a shuffle click, and keeps it from the page under it", () => {
+      const { dispatchClick, button, runNextTimeout } = setup();
+      dispatchClick({ target: button, ...AREA });
+
+      const under = dispatchClick({ target: elsewhere(), ...AREA });
+      runNextTimeout();
+
+      expect(under.stopImmediatePropagation).toHaveBeenCalledTimes(1);
+      expect(under.preventDefault).toHaveBeenCalledTimes(1);
+      // Two clicks cancel out.
+      expect(button.click).not.toHaveBeenCalled();
+    });
+
+    it("leaves a click outside that area alone while the panel is closed", () => {
+      const { dispatchClick, button } = setup();
+      dispatchClick({ target: button, ...AREA });
+
+      const event = dispatchClick({ target: elsewhere(), x: 900, y: 100 });
+
+      expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+    });
+
+    it("counts the shuffle button itself wherever it moved to", () => {
+      const { dispatchClick, button, runNextTimeout } = setup();
+      dispatchClick({ target: button, ...AREA });
+
+      const moved = dispatchClick({ target: shuffleButtonTarget(), x: 600, y: 715 });
+      runNextTimeout();
+
+      expect(moved.stopImmediatePropagation).toHaveBeenCalledTimes(1);
+      expect(button.click).not.toHaveBeenCalled();
+    });
+
+    it("keeps a double click inside the area from reaching the page", () => {
+      const { dispatchClick, button } = setup();
+      dispatchClick({ target: button, ...AREA });
+
+      const inside = dispatchClick({ target: elsewhere(), type: "dblclick", ...AREA });
+      const outside = dispatchClick({ target: elsewhere(), type: "dblclick", x: 900, y: 100 });
+
+      expect(inside.stopImmediatePropagation).toHaveBeenCalledTimes(1);
+      expect(outside.stopImmediatePropagation).not.toHaveBeenCalled();
+    });
+
+    it("leaves a double click alone when no shuffle click closed the panel", () => {
+      const { dispatchClick } = setup();
+
+      const event = dispatchClick({ target: elsewhere(), type: "dblclick", ...AREA });
+
+      expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+    });
+
+    it("does not open the panel again when the person opened or closed it themselves", () => {
+      const { dispatchClick, button, panel, runTimeouts } = setup();
+      dispatchClick({ target: button, ...AREA });
+
+      dispatchClick({ target: panel });
+      runTimeouts();
+
+      // One close by the guard, and the person's own click is not one of the mock's calls.
+      expect(panel.click).toHaveBeenCalledTimes(1);
+    });
+
+    // The held clicks must be made while the list is off the page. After the person's own click the
+    // panel is open again, and a shuffle click then is the redraw this guard avoids.
+    it("makes the held shuffle clicks before the person's own Up next click goes through", () => {
+      const { dispatchClick, button, panel, pendingTimeoutCount } = setup();
+      dispatchClick({ target: button, ...AREA });
+      const clicksWhenPanelOpens: number[] = [];
+
+      const own = dispatchClick({ target: panel });
+      clicksWhenPanelOpens.push(button.click.mock.calls.length);
+
+      expect(clicksWhenPanelOpens).toEqual([1]);
+      expect(own.stopImmediatePropagation).not.toHaveBeenCalled();
+      expect(pendingTimeoutCount()).toBe(0);
+    });
+
+    it("makes no shuffle click for an even held count when the person clicks Up next", () => {
+      const { dispatchClick, button, panel } = setup();
+      dispatchClick({ target: button, ...AREA });
+      dispatchClick({ target: button, ...AREA });
+
+      dispatchClick({ target: panel });
+
+      expect(button.click).not.toHaveBeenCalled();
+    });
+
+    it("makes nothing for a click on Up next when no shuffle click is held", () => {
+      const { dispatchClick, panel, pendingTimeoutCount } = setup();
+
+      dispatchClick({ target: panel });
+
+      expect(pendingTimeoutCount()).toBe(0);
+    });
+
+    it("does not click the panel open when it is already open at the end", () => {
+      const { dispatchClick, button, panel, runTimeouts } = setup();
+      dispatchClick({ target: button, ...AREA });
+      panel.tokens.push("active");
+
+      runTimeouts();
+
+      expect(panel.click).toHaveBeenCalledTimes(1);
+    });
+
+    it("never touches a click made by script", () => {
+      const { dispatchClick, button, panel, pendingTimeoutCount } = setup();
+
+      const event = dispatchClick({ target: button, trusted: false });
+
+      expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+      expect(panel.click).not.toHaveBeenCalled();
+      expect(pendingTimeoutCount()).toBe(0);
+    });
+
+    it("leaves a click on any other control alone", () => {
+      const { dispatchClick, panel, pendingTimeoutCount } = setup();
+
+      const event = dispatchClick({ target: elsewhere(), ...AREA });
+
+      expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+      expect(panel.click).not.toHaveBeenCalled();
+      expect(pendingTimeoutCount()).toBe(0);
+    });
+
+    it("falls back to MusicKit when the button has left the page", () => {
+      const { dispatchClick, button, musicKit, runNextTimeout } = setup();
+      Object.assign(musicKit, { shuffleMode: 0 });
+      Object.assign(button, { isConnected: false });
+      dispatchClick({ target: button, ...AREA });
+
+      runNextTimeout();
+
+      expect(button.click).not.toHaveBeenCalled();
+      expect(musicKit.shuffleMode).toBe(1);
+    });
+
+    it("asks for the settle, reopen and area delays the page needs", () => {
+      const { dispatchClick, button, runNextTimeout, pendingTimeoutDelays, advanceClock } = setup();
+
+      dispatchClick({ target: button, ...AREA });
+      expect(pendingTimeoutDelays()).toEqual([100]);
+      runNextTimeout();
+      expect(pendingTimeoutDelays()).toEqual([1000]);
+
+      // The old area counts as the button for 600 ms after the last held click, and not after.
+      advanceClock(599);
+      expect(dispatchClick({ target: elsewhere(), ...AREA }).stopImmediatePropagation).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops treating the old area as the button 600 ms after the last held click", () => {
+      const { dispatchClick, button, advanceClock } = setup();
+      dispatchClick({ target: button, ...AREA });
+
+      advanceClock(601);
+      const late = dispatchClick({ target: elsewhere(), ...AREA });
+      const lateDouble = dispatchClick({ target: elsewhere(), type: "dblclick", ...AREA });
+
+      expect(late.stopImmediatePropagation).not.toHaveBeenCalled();
+      expect(lateDouble.stopImmediatePropagation).not.toHaveBeenCalled();
+    });
+
+    it("restarts the 600 ms for every held click", () => {
+      const { dispatchClick, button, advanceClock } = setup();
+      dispatchClick({ target: button, ...AREA });
+      advanceClock(500);
+      dispatchClick({ target: button, ...AREA });
+      advanceClock(500);
+
+      const under = dispatchClick({ target: elsewhere(), ...AREA });
+
+      expect(under.stopImmediatePropagation).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves the panel closed and the click alone when the person clicks something else meanwhile", () => {
+      const { dispatchClick, button, panel, runTimeouts } = setup();
+      dispatchClick({ target: button, ...AREA });
+
+      // Lyrics, or anything outside the old area: Apple's own click goes through.
+      const other = dispatchClick({ target: elsewhere(), x: 900, y: 100 });
+      runTimeouts();
+
+      expect(other.stopImmediatePropagation).not.toHaveBeenCalled();
+      expect(other.preventDefault).not.toHaveBeenCalled();
+      // The click already held is still made, and the panel is not opened over what they chose.
+      expect(button.click).toHaveBeenCalledTimes(1);
+      expect(panel.click).toHaveBeenCalledTimes(1);
+    });
+
+    it("still makes the held click with the button when the person clicks something else, then Up next, before it settles", () => {
+      const { dispatchClick, button, panel, musicKit } = setup();
+      Object.assign(musicKit, { shuffleMode: 0 });
+      dispatchClick({ target: button, ...AREA });
+
+      dispatchClick({ target: elsewhere(), x: 900, y: 100 });
+      dispatchClick({ target: panel });
+
+      expect(button.click).toHaveBeenCalledTimes(1);
+      expect(musicKit.shuffleMode).toBe(0);
+    });
+
+    it("ends the hold on a click on Up next by the person, so the old area is the page's again", () => {
+      const { dispatchClick, button, panel } = setup();
+      dispatchClick({ target: button, ...AREA });
+      dispatchClick({ target: panel });
+
+      const under = dispatchClick({ target: elsewhere(), ...AREA });
+
+      expect(under.stopImmediatePropagation).not.toHaveBeenCalled();
+    });
+
+    it("does not count a keyboard click, which has no pointer position, as a click in the old area", () => {
+      const { dispatchClick, button } = setup();
+      dispatchClick({ target: button, ...AREA });
+
+      const keyboard = dispatchClick({ target: elsewhere(), detail: 0, ...AREA });
+
+      expect(keyboard.stopImmediatePropagation).not.toHaveBeenCalled();
+    });
+
+    it("does not count anything as inside an old area that has no size", () => {
+      const { dispatchClick, button } = setup();
+      Object.assign(button, { getBoundingClientRect: () => ({ bottom: 0, left: 0, right: 0, top: 0 }) });
+      dispatchClick({ target: button, x: 0, y: 0 });
+
+      const under = dispatchClick({ target: elsewhere(), x: 0, y: 0 });
+
+      expect(under.stopImmediatePropagation).not.toHaveBeenCalled();
+    });
+
+    it("never touches a double click made by script", () => {
+      const { dispatchClick, button } = setup();
+      dispatchClick({ target: button, ...AREA });
+
+      const scripted = dispatchClick({ target: elsewhere(), type: "dblclick", trusted: false, ...AREA });
+
+      expect(scripted.stopImmediatePropagation).not.toHaveBeenCalled();
+    });
+
+    it("takes a shuffle click made between the settle and the reopen as a new burst and opens the panel once", () => {
+      const { dispatchClick, button, panel, runNextTimeout, pendingTimeoutDelays } = setup();
+      dispatchClick({ target: button, ...AREA });
+      runNextTimeout(); // settle: one real click, reopen now pending
+
+      dispatchClick({ target: button, ...AREA });
+      // The reopen that was waiting is gone, so the panel cannot open in the middle of the burst.
+      expect(pendingTimeoutDelays()).toEqual([100]);
+      runNextTimeout(); // second settle
+      runNextTimeout(); // reopen
+
+      expect(button.click).toHaveBeenCalledTimes(2);
+      // One close at the start and one reopen at the end.
+      expect(panel.click).toHaveBeenCalledTimes(2);
+    });
+
+    it("still opens the panel again when the held click throws", () => {
+      const { dispatchClick, button, panel, runNextTimeout } = setup();
+      button.click.mockImplementation(() => {
+        throw new Error("click failed");
+      });
+      dispatchClick({ target: button, ...AREA });
+
+      expect(() => runNextTimeout()).toThrow("click failed");
+      runNextTimeout();
+
+      expect(panel.click).toHaveBeenCalledTimes(2);
+    });
+
+    it("counts from zero for the next burst", () => {
+      const { dispatchClick, button, runTimeouts } = setup();
+
+      dispatchClick({ target: button, ...AREA });
+      runTimeouts();
+      dispatchClick({ target: button, ...AREA });
+      dispatchClick({ target: button, ...AREA });
+      runTimeouts();
+
+      expect(button.click).toHaveBeenCalledTimes(1);
+    });
   });
 });
 

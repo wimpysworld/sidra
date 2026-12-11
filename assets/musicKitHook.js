@@ -1086,6 +1086,147 @@
 
     window.addEventListener("pointerover", onPointerOver, { passive: true });
 
+    // A shuffle click makes Apple's page redraw the whole Up next list, about 3 seconds for a
+    // 1,800 song queue, and clicks made meanwhile each cost another redraw. With the panel closed the
+    // same click takes well under 100 ms, because the list is not on the page. So the first shuffle
+    // click made while Up next is open closes the panel and is held. Closing it moves the player bar,
+    // so the pointer is no longer over the button; a click inside the area the button had still counts
+    // as a shuffle click and never reaches the page under it. A moment after the last click the
+    // odd ones are applied as one real click, and a moment after that the panel opens again.
+    const SHUFFLE_BUTTON_CLASS = "button--shuffle";
+    const UP_NEXT_BUTTON_CLASS = "up-next-queue__button";
+    const SHUFFLE_SETTLE_MS = 100;
+    const UP_NEXT_REOPEN_MS = 1000;
+    // How long after the last held click the button's old area still counts as the button. Mashing
+    // stays well inside it, and a click made later on whatever sits under that area is the person's own.
+    const SHUFFLE_AREA_MS = 600;
+    let upNextHidden = false;
+    let heldShuffleButton = null;
+    let heldShuffleClicks = 0;
+    let shuffleArea = null;
+    let shuffleSettleTimer;
+    let shuffleAreaUntil = 0;
+    let upNextReopenTimer;
+
+    const findUpNextButton = () => document.querySelector(`.${UP_NEXT_BUTTON_CLASS}`);
+    const isUpNextOpen = (button) => Boolean(button?.classList?.contains("active"));
+    const inside = (rect, x, y) =>
+      Boolean(rect) &&
+      rect.right > rect.left &&
+      rect.bottom > rect.top &&
+      x >= rect.left &&
+      x <= rect.right &&
+      y >= rect.top &&
+      y <= rect.bottom;
+    // A pointer click made inside the area the shuffle button left. A keyboard click has detail 0 and
+    // no pointer position, so it never counts as one.
+    const inArea = (event) =>
+      event.detail > 0 && Date.now() <= shuffleAreaUntil && inside(shuffleArea, event.clientX, event.clientY);
+
+    // The person has moved on to something else, so the panel is left closed and nothing is held.
+    function endHold() {
+      upNextHidden = false;
+      shuffleArea = null;
+      clearTimeout(upNextReopenTimer);
+    }
+
+    function reopenUpNext() {
+      upNextReopenTimer = undefined;
+      if (!upNextHidden) return;
+      upNextHidden = false;
+      shuffleArea = null;
+      heldShuffleButton = null;
+      const button = findUpNextButton();
+      if (button && !isUpNextOpen(button)) button.click();
+    }
+
+    // Applies the held clicks: an even count cancels out, an odd one is one real shuffle change.
+    function settleShuffleClicks(button) {
+      shuffleSettleTimer = undefined;
+      const odd = heldShuffleClicks % 2 === 1;
+      heldShuffleClicks = 0;
+      try {
+        if (odd) {
+          if (button && button.isConnected !== false) {
+            button.click();
+          } else {
+            const mk = window.__sidraHookedMk;
+            if (mk) mk.shuffleMode = mk.shuffleMode === 1 ? 0 : 1;
+          }
+        }
+      } finally {
+        // The panel opens again even when the click above threw, or it would stay closed with
+        // the old area swallowing clicks.
+        upNextReopenTimer = setTimeout(reopenUpNext, UP_NEXT_REOPEN_MS);
+      }
+    }
+
+    function holdShuffleClick(button) {
+      heldShuffleClicks += 1;
+      clearTimeout(shuffleSettleTimer);
+      clearTimeout(upNextReopenTimer);
+      shuffleSettleTimer = setTimeout(() => settleShuffleClicks(button), SHUFFLE_SETTLE_MS);
+      shuffleAreaUntil = Date.now() + SHUFFLE_AREA_MS;
+    }
+
+    /**
+     * Keep a shuffle click from redrawing Apple's Up next list: close the list first, then apply
+     * the click.
+     *
+     * @param {MouseEvent} event - The click event, seen in the capture phase
+     * @returns {void}
+     */
+    function onShuffleClick(event) {
+      if (event.isTrusted === false) return;
+      const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+      const has = (name) => path.find((node) => node?.classList?.contains?.(name));
+      // The person opening or closing the panel themselves ends any reopen still waiting. Shuffle
+      // clicks still held are made now, while the list is off the page, and not after it is back.
+      if (has(UP_NEXT_BUTTON_CLASS)) {
+        if (shuffleSettleTimer !== undefined) {
+          clearTimeout(shuffleSettleTimer);
+          settleShuffleClicks(heldShuffleButton);
+        }
+        endHold();
+        return;
+      }
+      const shuffle = has(SHUFFLE_BUTTON_CLASS);
+      if (upNextHidden) {
+        if (!shuffle && !inArea(event)) {
+          // A click on Lyrics or anything else: do not open Up next over it later.
+          endHold();
+          return;
+        }
+        event.stopImmediatePropagation();
+        event.preventDefault();
+        holdShuffleClick(shuffle || heldShuffleButton);
+        return;
+      }
+      if (!shuffle) return;
+      const panelButton = findUpNextButton();
+      if (!isUpNextOpen(panelButton)) return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      shuffleArea = shuffle.getBoundingClientRect();
+      heldShuffleButton = shuffle;
+      upNextHidden = true;
+      panelButton.click();
+      holdShuffleClick(shuffle);
+    }
+
+    window.addEventListener("click", onShuffleClick, true);
+    // A double click made by mashing over the area the button left would play the song under it.
+    window.addEventListener(
+      "dblclick",
+      (event) => {
+        if (upNextHidden && event.isTrusted !== false && inArea(event)) {
+          event.stopImmediatePropagation();
+          event.preventDefault();
+        }
+      },
+      true,
+    );
+
     console.log("[Sidra] MusicKit hooked successfully");
 
     // MusicKit instance replacement raises no event, so compare the live instance with the marker.
