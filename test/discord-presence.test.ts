@@ -20,6 +20,7 @@ const PAUSE_TIMEOUT_MS = 30_000;
 const RECONNECT_BASE_MS = 2000;
 const RECONNECT_CAP_MS = 60_000;
 const CLEAR_ACTIVITY_TIMEOUT_MS = 2000;
+const STALE_LOGIN_LIMIT = 50;
 
 // 'timeout' clears the cached connection promise, while 'transport' retains it.
 // The integration must recover from both library failure paths.
@@ -30,6 +31,8 @@ type ConnectOutcome = "connected" | "timeout" | "transport";
 interface ClientHandle {
   isConnected: boolean;
   connectAttempts: number;
+  staleLogins: number;
+  loseSocketSilently(): void;
   destroyCalls: number;
   pipeId: number | undefined;
   transport: DiscordClient["transport"];
@@ -74,6 +77,18 @@ vi.mock("@xhayper/discord-rpc", async (importOriginal) => {
     // handler, so only a client that reached that point emits 'disconnected'
     // when its transport closes.
     private closeArmed = false;
+    // Model @xhayper/discord-rpc 1.5.1 when Discord closes the socket: the
+    // transport's close() returns early, so no 'disconnected' is emitted and
+    // connect() still resolves at once on the stale transport flag. The limit
+    // turns the resulting loop into a rejection, so the test fails instead of
+    // hanging the worker.
+    staleLogins = 0;
+    private staleTransport = false;
+
+    loseSocketSilently(): void {
+      this.isConnected = false;
+      this.staleTransport = true;
+    }
 
     constructor(options: ClientOptions) {
       this.pipeId = options.pipeId;
@@ -118,6 +133,12 @@ vi.mock("@xhayper/discord-rpc", async (importOriginal) => {
     }
 
     connect(): Promise<void> {
+      if (this.staleTransport) {
+        this.staleLogins++;
+        return this.staleLogins > STALE_LOGIN_LIMIT
+          ? Promise.reject(new Error("stale login loop"))
+          : Promise.resolve();
+      }
       if (this.connectionPromise) return this.connectionPromise;
 
       this.connectAttempts++;
@@ -515,6 +536,26 @@ describe("discord presence reconnect", () => {
       startTimestamp: new Date(sentAt - 30_000),
       endTimestamp: new Date(sentAt - 30_000 + 240_000),
     });
+  });
+
+  it("replaces a client whose socket closed without a disconnected event instead of spinning on ready", async () => {
+    const discord = await loadDiscord();
+    discord.init({ player, getMainWindow: () => null });
+    // Let the first ready's debounce run out before the socket goes.
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    const stale = rpc.instances[0];
+    stale.loseSocketSilently();
+
+    player.setPlaybackState(PlaybackState.Playing);
+    player.emitNowPlaying(TRACK);
+    await vi.advanceTimersByTimeAsync(RECONNECT_BASE_MS);
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+
+    // Logging in again on the stale client emits 'ready' at once, and before
+    // the fix 'ready' logged in again, which froze the main process.
+    expect(stale.staleLogins).toBe(0);
+    expect(rpc.instances).toHaveLength(2);
+    expect(activity()).toMatchObject({ details: "Blue Monday" });
   });
 
   it("sends an activity again after disable() and enable()", async () => {

@@ -176,16 +176,18 @@ function loginOrRetry(player: Player, target: Client, context: string): void {
   });
 }
 
-// Let `ready` schedule the activity after login. An existing reconnect timer
-// owns the login attempt and prevents duplicate work.
+// Let `ready` schedule the activity after login. A client that is down goes to
+// the backoff timer, never straight to `login()`: when Discord closes its
+// socket, @xhayper/discord-rpc 1.5.1 can leave the transport flagged connected
+// without emitting `disconnected`, so `login()` on that client emits `ready`
+// at once, `ready` calls back here, and the loop never yields to the event
+// loop. The timer replaces the client, and the fresh transport has no stale
+// flag.
 function scheduleUpdate(player: Player): void {
   if (!getDiscordEnabled() || !client) return;
 
   if (!client.isConnected) {
-    if (!reconnectTimer) {
-      discordLog.debug("not connected, attempting login");
-      loginOrRetry(player, client, "login");
-    }
+    scheduleReconnect(player);
     return;
   }
 
