@@ -226,7 +226,7 @@ A file a Sidra window pulls in with a `<link>` needs an entry too. `assets/windo
 
 ## Architecture notes
 
-- On macOS the application menu carries Settings (shown as `Cmd+,`, handled by the `before-input-event` listener in `initSettingsWindow()`, so the menu item sets `registerAccelerator: false`), Hide, Hide Others and a `help` role menu holding Documentation, which opens the wiki through `openExternalUrl()`. The `help` role is what gets macOS to add the menu search field. `getNavigationStrings()` returns `settings: null` on macOS and `assets/navigationBar.js` then omits the sidebar gear. Windows and Linux keep no application menu and keep the gear
+- On macOS the application menu carries Settings (`Cmd+,`), Hide, Hide Others and a `help` role menu holding Documentation, which opens the wiki through `openExternalUrl()`. The `help` role is what gets macOS to add the menu search field. `getNavigationStrings()` returns `settings: null` on macOS and `assets/navigationBar.js` then omits the sidebar gear. Windows and Linux keep no application menu and keep the gear
 - `just install` and `just build` invoke `_sign-evs`, signing `node_modules/electron/dist` with production VMP keys; this is a side-effect of both commands
 - `build/afterPack.cjs` runs EVS VMP signing on `darwin` before Apple code-signing. `build/afterSign.cjs` runs it on `win32` after PE resource edits and optional Authenticode signing. Unsigned Windows builds also use `afterSign`.
 - macOS builds are ad-hoc signed with Hardened Runtime (`build.mac.identity` is `"-"`) until Developer ID signing and notarisation are set up.

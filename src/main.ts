@@ -336,9 +336,6 @@ function setupApplicationMenu(): void {
             {
               label: `${strings.settings}\u2026`,
               accelerator: "Command+,",
-              // initSettingsWindow() already handles the shortcut on the
-              // renderer, so the menu only displays it.
-              registerAccelerator: false,
               click: () => showSettingsWindow(),
             },
             { type: "separator" },
