@@ -63,8 +63,10 @@ function checkForWedge(getWin: () => BrowserWindow | null): void {
   if (probingGeneration === probeGeneration) return;
   if (!playerRef?.playbackSnapshot().isPlaying) return;
   if (Date.now() - lastAdvanceTime < STALL_THRESHOLD_MS) return;
-  const positionUs = playerRef.playbackSnapshot().positionUs;
-  if (durationMs > 0 && durationMs - positionUs / 1000 < END_SAFETY_MARGIN_MS)
+  if (
+    durationMs > 0 &&
+    durationMs - lastSeenPositionUs / 1000 < END_SAFETY_MARGIN_MS
+  )
     return;
   if (skipAttempts >= MAX_SKIP_ATTEMPTS) return;
 
