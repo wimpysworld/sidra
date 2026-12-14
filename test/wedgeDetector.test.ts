@@ -148,6 +148,46 @@ describe("wedgeDetector", () => {
     expect(mockWin.webContents.send).not.toHaveBeenCalled();
   });
 
+  // The hook reports seconds * 1_000_000 and the probe is scaled the same way,
+  // so a wedge is an exact match. At a zero playhead any scale matches, which
+  // hides a rounding or unit change that would stop every skip.
+  it("skips when the probe confirms a stall at a nonzero playhead", async () => {
+    const seconds = 42.123456789;
+    mockWin.webContents.executeJavaScript.mockResolvedValue(seconds);
+    player.handlePlaybackStateDidChange({
+      status: true,
+      state: PlaybackState.Playing,
+    });
+    player.handlePlaybackTimeDidChange(seconds * 1_000_000);
+
+    await vi.advanceTimersByTimeAsync(6000);
+
+    expect(mockWin.webContents.send).toHaveBeenCalledWith("player:next");
+  });
+
+  // A reload or a service switch calls reset() first. A probe still out across
+  // it must not skip on the page that follows.
+  it("ignores a probe answer that arrives after reset()", async () => {
+    let answer: (seconds: unknown) => void = () => {};
+    mockWin.webContents.executeJavaScript.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    player.handlePlaybackStateDidChange({
+      status: true,
+      state: PlaybackState.Playing,
+    });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(mockWin.webContents.executeJavaScript).toHaveBeenCalled();
+
+    wedgeDetector.reset();
+    answer(0);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(mockWin.webContents.send).not.toHaveBeenCalled();
+  });
+
   it("respects MAX_SKIP_ATTEMPTS (3)", async () => {
     player.handlePlaybackStateDidChange({
       status: true,
