@@ -29,6 +29,7 @@ describe("wedgeDetector", () => {
     webContents: {
       send: ReturnType<typeof vi.fn>;
       isDestroyed: ReturnType<typeof vi.fn<() => boolean>>;
+      executeJavaScript: ReturnType<typeof vi.fn<() => Promise<unknown>>>;
     };
   };
   let mainWindow: BrowserWindow | null;
@@ -44,6 +45,9 @@ describe("wedgeDetector", () => {
       webContents: {
         send: vi.fn(),
         isDestroyed: vi.fn(() => false),
+        // The page answers with the playhead the last report carried, so a
+        // stall probe confirms the wedge unless a test says otherwise.
+        executeJavaScript: vi.fn(() => Promise.resolve<unknown>(0)),
       },
     };
     mainWindow = mockWin as unknown as BrowserWindow;
@@ -61,7 +65,7 @@ describe("wedgeDetector", () => {
     vi.useRealTimers();
   });
 
-  it("fires skip after STALL_THRESHOLD_MS of stalled playback", () => {
+  it("fires skip after STALL_THRESHOLD_MS of stalled playback", async () => {
     player.handlePlaybackStateDidChange({
       status: true,
       state: PlaybackState.Playing,
@@ -70,7 +74,7 @@ describe("wedgeDetector", () => {
     // The check runs on a 1000ms interval and proceeds once the elapsed time is
     // no longer below the 5000ms threshold, so the 5000ms tick fires the skip.
     // Advance past it to keep the test off the boundary.
-    vi.advanceTimersByTime(6000);
+    await vi.advanceTimersByTimeAsync(6000);
 
     expect(mockWin.webContents.send).toHaveBeenCalledWith("player:next");
   });
@@ -86,13 +90,13 @@ describe("wedgeDetector", () => {
     expect(mockWin.webContents.send).not.toHaveBeenCalled();
   });
 
-  it("logs sent command provenance when stalled playback is skipped", () => {
+  it("logs sent command provenance when stalled playback is skipped", async () => {
     player.handlePlaybackStateDidChange({
       status: true,
       state: PlaybackState.Playing,
     });
 
-    vi.advanceTimersByTime(6000);
+    await vi.advanceTimersByTimeAsync(6000);
 
     expect(wedgeLog.warn).toHaveBeenCalledWith(
       "source=wedge channel=player:next reason=playback-stalled attempt=1/3 result=sent",
@@ -128,24 +132,40 @@ describe("wedgeDetector", () => {
     expect(mockWin.webContents.send).not.toHaveBeenCalled();
   });
 
-  it("respects MAX_SKIP_ATTEMPTS (3)", () => {
+  // A page that blocks its main thread, as Apple's does while it redraws a long
+  // Up next list, sends no position reports although the audio plays on. The
+  // silence used to be read as a wedge, and the song changed by itself.
+  it("does not skip when the page answers the probe with a moved playhead", async () => {
+    mockWin.webContents.executeJavaScript.mockResolvedValue(12);
+    player.handlePlaybackStateDidChange({
+      status: true,
+      state: PlaybackState.Playing,
+    });
+
+    await vi.advanceTimersByTimeAsync(6000);
+
+    expect(mockWin.webContents.executeJavaScript).toHaveBeenCalled();
+    expect(mockWin.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it("respects MAX_SKIP_ATTEMPTS (3)", async () => {
     player.handlePlaybackStateDidChange({
       status: true,
       state: PlaybackState.Playing,
     });
 
     // Each skip resets lastAdvanceTime, so the next attempt needs another full stall interval.
-    vi.advanceTimersByTime(6000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(mockWin.webContents.send).toHaveBeenCalledTimes(1);
 
-    vi.advanceTimersByTime(6000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(mockWin.webContents.send).toHaveBeenCalledTimes(2);
 
-    vi.advanceTimersByTime(6000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(mockWin.webContents.send).toHaveBeenCalledTimes(3);
 
     // The cap is what stops a queue that will not play being skipped end to end.
-    vi.advanceTimersByTime(6000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(mockWin.webContents.send).toHaveBeenCalledTimes(3);
   });
 
@@ -166,14 +186,14 @@ describe("wedgeDetector", () => {
     expect(mockWin.webContents.send).not.toHaveBeenCalled();
   });
 
-  it("track change resets skip counter", () => {
+  it("track change resets skip counter", async () => {
     player.handlePlaybackStateDidChange({
       status: true,
       state: PlaybackState.Playing,
     });
 
-    vi.advanceTimersByTime(6000);
-    vi.advanceTimersByTime(6000);
+    await vi.advanceTimersByTimeAsync(6000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(mockWin.webContents.send).toHaveBeenCalledTimes(2);
 
     // A new track is a fresh recovery budget: the cap bounds the attempts spent
@@ -183,10 +203,10 @@ describe("wedgeDetector", () => {
       durationInMillis: 180000,
     });
 
-    vi.advanceTimersByTime(6000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(mockWin.webContents.send).toHaveBeenCalledTimes(3);
 
-    vi.advanceTimersByTime(6000);
+    await vi.advanceTimersByTimeAsync(6000);
     expect(mockWin.webContents.send).toHaveBeenCalledTimes(4);
   });
 
