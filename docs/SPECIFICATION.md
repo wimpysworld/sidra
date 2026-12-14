@@ -1383,7 +1383,7 @@ electron-updater manifest filenames are hardcoded and cannot be changed:
 - Custom UI, component overrides, or plugin-based theme engines
 - Audio effects or EQ
 - Plugin/extension system
-- Lossless upgrade (already works via the web player)
+- Lossless upgrade (the web player already streams lossless on macOS and Windows, and offers none on Linux; see the [Audio quality](https://github.com/wimpysworld/sidra/wiki/Home#audio-quality) wiki section)
 
 ---
 
