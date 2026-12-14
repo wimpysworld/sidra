@@ -40,10 +40,12 @@ let skipAttempts = 0;
 let initialised = false;
 // A probe answer belongs to the track and play state it was asked about. Track
 // changes, play state changes and reset() move this on, and a probe whose
-// generation no longer matches is ignored. `probing` keeps the one second check
-// from stacking a probe behind a page that has not answered yet.
+// generation no longer matches is ignored. `probingGeneration` keeps the one
+// second check from stacking a probe behind a page that has not answered yet,
+// and blocks only within its own generation, so a probe that never settles
+// cannot stop the checks for the next document or track.
 let probeGeneration = 0;
-let probing = false;
+let probingGeneration: number | null = null;
 
 function startTimer(getWin: () => BrowserWindow | null): void {
   if (checkTimer) return;
@@ -58,7 +60,7 @@ function stopTimer(): void {
 }
 
 function checkForWedge(getWin: () => BrowserWindow | null): void {
-  if (probing) return;
+  if (probingGeneration === probeGeneration) return;
   if (!playerRef?.playbackSnapshot().isPlaying) return;
   if (Date.now() - lastAdvanceTime < STALL_THRESHOLD_MS) return;
   const positionUs = playerRef.playbackSnapshot().positionUs;
@@ -72,8 +74,8 @@ function checkForWedge(getWin: () => BrowserWindow | null): void {
     return;
   }
 
-  probing = true;
   const generation = probeGeneration;
+  probingGeneration = generation;
   contents
     .executeJavaScript(PROBE_SCRIPT)
     .then(
@@ -103,7 +105,7 @@ function checkForWedge(getWin: () => BrowserWindow | null): void {
       },
     )
     .finally(() => {
-      probing = false;
+      if (probingGeneration === generation) probingGeneration = null;
     });
 }
 
