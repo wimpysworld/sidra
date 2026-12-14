@@ -248,6 +248,27 @@ describe("wedgeDetector", () => {
     expect(mockWin.webContents.send).not.toHaveBeenCalled();
   });
 
+  // Probes, not reports, can carry a silent page into the end margin, where a
+  // finishing track holds still like a wedged one.
+  it("does not skip once a probe has moved the playhead into the end margin", async () => {
+    mockWin.webContents.executeJavaScript
+      .mockResolvedValueOnce(185)
+      .mockResolvedValue(191);
+    player.handleNowPlayingItemDidChange({
+      name: "Track",
+      durationInMillis: 200000,
+    });
+    player.handlePlaybackStateDidChange({
+      status: true,
+      state: PlaybackState.Playing,
+    });
+    player.handlePlaybackTimeDidChange(180000000);
+
+    await vi.advanceTimersByTimeAsync(20000);
+
+    expect(mockWin.webContents.send).not.toHaveBeenCalled();
+  });
+
   // A stall callback can run after quit destroys the window. liveWebContents()
   // must reject the destroyed window before its native webContents getter throws.
   it("drops the skip without throwing once the window is destroyed", () => {
