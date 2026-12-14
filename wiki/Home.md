@@ -31,3 +31,9 @@ Sidra supports controllers that expose the browser's standard Gamepad mapping. T
 | B button | Go back when navigation history permits |
 
 Hold a D-pad direction to repeat it. The A and B buttons act once per press. Controller input does not control media playback or settings.
+
+## Audio quality
+
+On macOS and Windows, Sidra's CastLabs EVS production VMP signature lets Apple's web player stream lossless audio. On Linux, Apple's web player does not offer lossless, so Sidra plays the lossy stream that Apple sends. Sidra cannot change this, because it plays through Apple's official web player and adds no decoding of its own.
+
+Sidra does not show the codec, bit depth or sample rate of the current stream, because MusicKit.js does not expose them. Clients that offer lossless on Linux decrypt Apple's streams with Apple's Android FairPlay libraries outside Apple's apps, and that is outside Sidra's scope.

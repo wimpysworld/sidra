@@ -29,7 +29,7 @@ Sidra takes the opposite approach: wrap `music.apple.com` directly, stay out of 
 
 ## Features
 
-- 🎧 **Untouched audio** - Sidra adds no `AudioContext`, DSP, or resampling of its own (Chromium and the OS can still resample); lossless on macOS and Windows via [CastLabs EVS production VMP signing](https://castlabs.com/security/widevine-certification/)
+- 🎧 **Untouched audio** - Sidra adds no `AudioContext`, DSP, or resampling of its own (Chromium and the OS can still resample); lossless on macOS and Windows via [CastLabs EVS production VMP signing](https://castlabs.com/security/widevine-certification/), but [not on Linux](https://github.com/wimpysworld/sidra/wiki/Home#audio-quality)
 - 🎨 **Eight bundled themes** - Catppuccin, Dracula, Everforest, Gruvbox, Nord, Rosé Pine, Solarized, and Tokyo Night - plus a live-reloading [custom colour theme](https://github.com/wimpysworld/sidra/wiki/Custom-Themes)
 - 📊 **[Last.fm scrobbling](https://github.com/wimpysworld/sidra/wiki/Scrobbling)** - opt-in, with browser approval or a custom scrobble endpoint
 - 🎮 **Discord Rich Presence** - show what you are listening to, including Vesktop Flatpak on Linux
