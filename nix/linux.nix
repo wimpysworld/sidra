@@ -55,11 +55,11 @@ let
   sources = {
     x86_64-linux = {
       url = "https://github.com/wimpysworld/sidra/releases/download/${version}/Sidra-${version}-linux-amd64.deb";
-      hash = "sha256-K5ZRChpW6Slk39IX4vo4wGqd0D+tAWfgN0nSr+BFQK4=";
+      hash = "sha256-IziE9W956rVwmXU73qECzgZH/pJyqT4XHEkKv3KBi+0=";
     };
     aarch64-linux = {
       url = "https://github.com/wimpysworld/sidra/releases/download/${version}/Sidra-${version}-linux-arm64.deb";
-      hash = "sha256-sfLN42CE7eZie67+BOMTGc01UlbBgLH4uoRVo1CB31A=";
+      hash = "sha256-7MCsx+k7D+3SbApBQWdMdFAOjpYYG/hyfYQL04OObzE=";
     };
   };
 
