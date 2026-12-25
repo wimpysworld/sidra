@@ -149,8 +149,9 @@ jobs:
         run: |
           results='${{ toJSON(needs.*.result) }}'
           echo "Job results: ${results}"
-          if echo "${results}" | jq -e 'any(. == "failure" or . == "cancelled" or . == "skipped")' > /dev/null 2>&1; then
-            echo "One or more jobs failed, were cancelled, or were skipped"
+          # A job that never gets a runner is "abandoned", a result that GitHub does not document.
+          if ! echo "${results}" | jq -e 'all(. == "success")' > /dev/null; then
+            echo "One or more jobs did not pass"
             exit 1
           fi
           echo "All jobs passed"
