@@ -15,7 +15,7 @@ stdenvNoCC.mkDerivation {
   # Do not edit either value by hand, because the pair must stay in sync.
   src = fetchurl {
     url = "https://github.com/wimpysworld/sidra/releases/download/${version}/Sidra-${version}-mac-arm64.dmg";
-    hash = "sha256-KsJmgauMMCPcWLravTvjpOW+sg1/LJmv/X51YByuc18=";
+    hash = "sha256-pCB2SmDAS6IjJdimJXRBVftMn9m/O/B0x6mRL3br8Yk=";
   };
 
   dontPatch = true;
