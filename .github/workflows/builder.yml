@@ -219,7 +219,7 @@ jobs:
         run: npm ci
       - name: Install uv
         if: matrix.os == 'macos' || matrix.os == 'windows'
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
       - name: Install packaging tooling
         if: matrix.os == 'linux'
         run: |
@@ -386,7 +386,7 @@ jobs:
           ref: main
           # The release tag commit is needed for the latest tag worktree.
           fetch-depth: 0
-      - uses: DeterminateSystems/determinate-nix-action@v3.24.3
+      - uses: DeterminateSystems/determinate-nix-action@v3.25.0
         with:
           extra-conf: |
             eval-cores = 0
